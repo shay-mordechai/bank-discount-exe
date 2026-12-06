@@ -21,10 +21,10 @@ jobs:
     name: Stage 1 - Air-Gapped SCA & IaC Security Gates
     runs-on: [self-hosted, linux, airgapped-build-zone]
     steps:
-- name: Checkout source code
+      - name: Checkout source code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-- name: Verify local offline vulnerability DB freshness (< 48h)
+      - name: Verify local offline vulnerability DB freshness (< 48h)
         run: |
           METADATA_FILE="${TRIVY_CACHE_DIR}/db/metadata.json"
           test -f "${METADATA_FILE}" || { echo "CRITICAL: Offline Trivy DB missing — failing closed"; exit 1; }
@@ -37,7 +37,7 @@ jobs:
             exit 1
           fi
 
-- name: Run Trivy SCA (Offline Mode - Report High & Block Critical)
+      - name: Run Trivy SCA (Offline Mode - Report High & Block Critical)
         run: |
           # Generate SARIF audit report across HIGH and CRITICAL without network access
           trivy fs app/ \
@@ -60,7 +60,7 @@ jobs:
             --severity CRITICAL \
             --exit-code 1
 
-- name: Run Checkov IaC Static Analysis (Offline Mode)
+      - name: Run Checkov IaC Static Analysis (Offline Mode)
         run: |
           checkov -d iac/k8s \
             --framework kubernetes \
@@ -68,7 +68,7 @@ jobs:
             --compact \
             --quiet
 
-- name: Upload security scan artifacts
+      - name: Upload security scan artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -83,10 +83,10 @@ jobs:
     outputs:
       image_digest: ${{ steps.build.outputs.digest }}
     steps:
-- name: Checkout source code
+      - name: Checkout source code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-- name: Build container image & push to DMZ Staging Registry
+      - name: Build container image & push to DMZ Staging Registry
         id: build
         run: |
           TAG="${GITHUB_SHA::12}"
@@ -97,7 +97,7 @@ jobs:
           echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
           echo "Staged immutable image: ${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
 
-- name: Scan built container image offline & generate CycloneDX SBOM
+      - name: Scan built container image offline & generate CycloneDX SBOM
         run: |
           DIGEST="${{ steps.build.outputs.digest }}"
           IMAGE_IMMUTABLE="${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
@@ -115,7 +115,7 @@ jobs:
             --format cyclonedx \
             --output sbom.cdx.json
 
-- name: Sign image & attest SBOM with internal HSM/KMS key (Cosign)
+      - name: Sign image & attest SBOM with internal HSM/KMS key (Cosign)
         run: |
           DIGEST="${{ steps.build.outputs.digest }}"
           IMAGE_IMMUTABLE="${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
@@ -131,10 +131,10 @@ jobs:
     needs: build-sign-and-stage-dmz
     runs-on: [self-hosted, linux, airgapped-build-zone]
     steps:
-- name: Checkout source code
+      - name: Checkout source code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-- name: Update immutable GitOps release manifest for isolated Prod pull-agent
+      - name: Update immutable GitOps release manifest for isolated Prod pull-agent
         run: |
           DIGEST="${{ needs.build-sign-and-stage-dmz.outputs.image_digest }}"
           cat <<INNER_EOF > gitops/prod/release-manifest.yaml
