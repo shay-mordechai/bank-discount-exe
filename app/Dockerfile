@@ -2,8 +2,9 @@ ARG BASE_IMAGE=registry.bank-internal.local/base/python:3.12-slim@sha256:6b208e5
 FROM ${BASE_IMAGE} AS builder
 
 WORKDIR /build
+ARG PIP_INSTALL_FLAGS="${PIP_INSTALL_FLAGS}"
 COPY requirements.txt .
-RUN pip install --no-cache-dir --no-index --find-links=/opt/wheelhouse --prefix=/install -r requirements.txt
+RUN pip install --no-cache-dir ${PIP_INSTALL_FLAGS} --prefix=/install -r requirements.txt
 
 FROM ${BASE_IMAGE}
 
