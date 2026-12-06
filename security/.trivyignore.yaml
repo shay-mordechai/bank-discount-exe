@@ -1,6 +1,6 @@
 # Auditable CVE Exception Registry (Protected by CODEOWNERS - AppSec Approval Required)
-# Expired entries automatically fail the pipeline again once 'expired_at' passes.
+# Expired entries automatically fail the pipeline again once 'expired_at' passes (max 7-day TTL).
 vulnerabilities:
   - id: CVE-2020-14343
-    expired_at: 2026-12-31
-    statement: "Approved under SEC-EXC-2026-014 - PyYAML unsafe full_load path is unreachable in internal health-check stub; compensating mTLS ingress and egress NetworkPolicy active."
+    expired_at: 2026-12-13
+    statement: "Approved under SEC-EXC-2026-014 (7-day TTL) - PyYAML unsafe full_load path is unreachable in internal health-check stub; compensating mTLS ingress and egress NetworkPolicy active."

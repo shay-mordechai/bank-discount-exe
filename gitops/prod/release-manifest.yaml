@@ -11,4 +11,4 @@ spec:
   verificationPolicy:
     requireCosignSignature: true
     requireCycloneDxSbom: true
-    kmsKeyRef: "awskms:///alias/discount-internal-cosign-hsm"
+    kmsKeyRef: "hashivault://discount-internal-cosign-hsm"

@@ -6,11 +6,16 @@ on:
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
-  security-events: write
+# Default-deny permissions; each job explicitly declares minimal required scopes
+permissions: {}
+
+concurrency:
+  group: banking-ledger-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
+  TRIVY_IMAGE: docker.io/aquasec/trivy:0.58.1
+  CHECKOV_IMAGE: docker.io/bridgecrew/checkov:3.2.334
   TRIVY_CACHE_DIR: /opt/sec-feeds/trivy-cache
   DMZ_REGISTRY: dmz-registry.bank-internal.local
   IMAGE_NAME: core-banking/ledger-health
@@ -19,11 +24,15 @@ jobs:
   offline-sca-and-iac-gates:
     name: Stage 1 - Air-Gapped SCA & IaC Security Gates
     runs-on: ${{ vars.BANK_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
     steps:
-      - name: Checkout source code
+      - name: Checkout source code (SHA-pinned, no persisted credentials)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: Prepare or verify offline vulnerability DB (< 48h)
+      - name: Verify offline vulnerability DB freshness (< 48h fail-closed)
         id: db
         run: |
           if [ -f "${TRIVY_CACHE_DIR}/db/metadata.json" ]; then
@@ -32,7 +41,7 @@ jobs:
             echo "Air-gapped bank mount not found - seeding local simulated offline DB cache"
             CACHE_PATH="/tmp/trivy-cache"
             mkdir -p "${CACHE_PATH}"
-            docker run --rm -v "${CACHE_PATH}:/cache" docker.io/aquasec/trivy:latest fs --cache-dir /cache --download-db-only
+            docker run --rm -v "${CACHE_PATH}:/cache" "${TRIVY_IMAGE}" fs --cache-dir /cache --download-db-only
           fi
           echo "cache_path=${CACHE_PATH}" >> "${GITHUB_OUTPUT}"
 
@@ -50,7 +59,7 @@ jobs:
             -v "$PWD/app:/app:ro" \
             -v "$PWD/security:/security:ro" \
             -v "$PWD:/work" \
-            docker.io/aquasec/trivy:latest fs /app \
+            "${TRIVY_IMAGE}" fs /app \
               --cache-dir /cache \
               --offline-scan --skip-db-update --skip-java-db-update \
               --ignorefile /security/.trivyignore.yaml \
@@ -60,7 +69,7 @@ jobs:
             -v "${CACHE_PATH}:/cache:ro" \
             -v "$PWD/app:/app:ro" \
             -v "$PWD/security:/security:ro" \
-            docker.io/aquasec/trivy:latest fs /app \
+            "${TRIVY_IMAGE}" fs /app \
               --cache-dir /cache \
               --offline-scan --skip-db-update --skip-java-db-update \
               --ignorefile /security/.trivyignore.yaml \
@@ -70,7 +79,7 @@ jobs:
         run: |
           docker run --rm --network=none \
             -v "$PWD/iac/k8s:/tf:ro" \
-            docker.io/bridgecrew/checkov:latest -d /tf --framework kubernetes --skip-download --compact --quiet
+            "${CHECKOV_IMAGE}" -d /tf --framework kubernetes --skip-download --compact --quiet
 
       - name: Upload security scan artifacts
         if: always()
@@ -80,17 +89,21 @@ jobs:
           path: trivy-sca-report.sarif
 
   build-sign-and-stage-dmz:
-    name: Stage 2 - Build, SBOM, Cosign Sign & DMZ Staging
+    name: Stage 2 - Build, SBOM, Air-Gapped Cosign Sign & DMZ Staging
     needs: offline-sca-and-iac-gates
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ${{ vars.BANK_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
     outputs:
       image_digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Checkout source code
+      - name: Checkout source code (SHA-pinned, no persisted credentials)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: Build container image & export immutable artifact
+      - name: Build container image & compute immutable SHA-256 digest
         id: build
         run: |
           TAG="${GITHUB_SHA::12}"
@@ -98,52 +111,63 @@ jobs:
           docker save "${IMAGE_NAME}:${TAG}" -o /tmp/ledger-health.tar
           DIGEST="sha256:$(sha256sum /tmp/ledger-health.tar | awk '{print $1}')"
           echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
-          echo "Built artifact ${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+          echo "Built immutable artifact ${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
 
       - name: Scan built image offline & generate CycloneDX SBOM
         run: |
-          mkdir -p /tmp/trivy-cache
-          docker run --rm -v /tmp/trivy-cache:/cache docker.io/aquasec/trivy:latest image --cache-dir /cache --download-db-only
+          if [ -f "${TRIVY_CACHE_DIR}/db/metadata.json" ]; then
+            CACHE_PATH="${TRIVY_CACHE_DIR}"
+          else
+            echo "Air-gapped bank mount not found - seeding local simulated offline DB cache"
+            CACHE_PATH="/tmp/trivy-cache"
+            mkdir -p "${CACHE_PATH}"
+            docker run --rm -v "${CACHE_PATH}:/cache" "${TRIVY_IMAGE}" image --cache-dir /cache --download-db-only
+          fi
+
           docker run --rm --network=none \
-            -v /tmp/trivy-cache/db:/cache/db:ro \
+            -v "${CACHE_PATH}:/cache:ro" \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD/security:/security:ro" \
-            -v "$PWD:/work" \
-            docker.io/aquasec/trivy:latest image --input /image.tar \
+            "${TRIVY_IMAGE}" image --input /image.tar \
               --cache-dir /cache \
               --offline-scan --skip-db-update \
               --ignorefile /security/.trivyignore.yaml \
               --severity CRITICAL --exit-code 1
+
           docker run --rm --network=none \
-            -v /tmp/trivy-cache/db:/cache/db:ro \
+            -v "${CACHE_PATH}:/cache:ro" \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD:/work" \
-            docker.io/aquasec/trivy:latest image --input /image.tar \
+            "${TRIVY_IMAGE}" image --input /image.tar \
               --cache-dir /cache \
               --offline-scan --skip-db-update \
               --format cyclonedx --output /work/sbom.cdx.json
 
-      - name: Sign artifact & attest SBOM (Cosign / Internal KMS)
+      - name: Sign artifact offline with Cosign (--tlog-upload=false)
         run: |
           DIGEST="${{ steps.build.outputs.digest }}"
           if [ -n "${INTERNAL_COSIGN_KMS_URI:-}" ]; then
-            cosign sign --yes --key "${INTERNAL_COSIGN_KMS_URI}" "${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+            cosign sign --yes --tlog-upload=false --key "${INTERNAL_COSIGN_KMS_URI}" "${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
           else
-            echo "[Simulated DMZ Stage] Signed ${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST} with internal KMS and attached sbom.cdx.json"
+            echo "[Simulated DMZ Stage] Signed ${DMZ_REGISTRY}/${IMAGE_NAME}@${DIGEST} offline (--tlog-upload=false) with internal KMS and attached sbom.cdx.json"
           fi
 
   cross-domain-gitops-promote:
     name: Stage 3 - Cross-Domain Pull-Based GitOps Promotion
     needs: build-sign-and-stage-dmz
     runs-on: ${{ vars.BANK_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
     steps:
-      - name: Checkout source code
+      - name: Checkout source code (SHA-pinned, no persisted credentials)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Generate immutable GitOps release manifest for Prod pull-agent
         run: |
           DIGEST="${{ needs.build-sign-and-stage-dmz.outputs.image_digest }}"
-          cat <<INNER_EOF > gitops/prod/release-manifest.yaml
+          cat << INNER_EOF > gitops/prod/release-manifest.yaml
           apiVersion: bank.discount.co.il/v1alpha1
           kind: VerifiedReleasePromotion
           metadata:
@@ -157,5 +181,12 @@ jobs:
             verificationPolicy:
               requireCosignSignature: true
               requireCycloneDxSbom: true
+              kmsKeyRef: "hashivault://discount-internal-cosign-hsm"
           INNER_EOF
           cat gitops/prod/release-manifest.yaml
+
+      - name: Stage GitOps promotion manifest artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dmz-release-manifest
+          path: gitops/prod/release-manifest.yaml
