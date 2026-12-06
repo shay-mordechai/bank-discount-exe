@@ -55,7 +55,7 @@ jobs:
         run: |
           CACHE_PATH="${{ steps.db.outputs.cache_path }}"
           docker run --rm --network=none \
-            -v "${CACHE_PATH}:/cache:ro" \
+            -v "${CACHE_PATH}:/cache" \
             -v "$PWD/app:/app:ro" \
             -v "$PWD/security:/security:ro" \
             -v "$PWD:/work" \
@@ -66,7 +66,7 @@ jobs:
               --severity HIGH,CRITICAL --format sarif --output /work/trivy-sca-report.sarif
 
           docker run --rm --network=none \
-            -v "${CACHE_PATH}:/cache:ro" \
+            -v "${CACHE_PATH}:/cache" \
             -v "$PWD/app:/app:ro" \
             -v "$PWD/security:/security:ro" \
             "${TRIVY_IMAGE}" fs /app \
@@ -125,7 +125,7 @@ jobs:
           fi
 
           docker run --rm --network=none \
-            -v "${CACHE_PATH}:/cache:ro" \
+            -v "${CACHE_PATH}:/cache" \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD/security:/security:ro" \
             "${TRIVY_IMAGE}" image --input /image.tar \
@@ -135,7 +135,7 @@ jobs:
               --severity CRITICAL --exit-code 1
 
           docker run --rm --network=none \
-            -v "${CACHE_PATH}:/cache:ro" \
+            -v "${CACHE_PATH}:/cache" \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD:/work" \
             "${TRIVY_IMAGE}" image --input /image.tar \
