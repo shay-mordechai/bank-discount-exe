@@ -1,0 +1,14 @@
+apiVersion: bank.discount.co.il/v1alpha1
+kind: VerifiedReleasePromotion
+metadata:
+  name: ledger-health-service
+  commit: "initial-baseline"
+spec:
+  sourceRegistry: "dmz-registry.bank-internal.local"
+  targetRegistry: "prod-registry.bank-internal.local"
+  repository: "core-banking/ledger-health"
+  immutableDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  verificationPolicy:
+    requireCosignSignature: true
+    requireCycloneDxSbom: true
+    kmsKeyRef: "awskms:///alias/discount-internal-cosign-hsm"

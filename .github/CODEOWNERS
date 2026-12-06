@@ -1,0 +1,4 @@
+# Enforce mandatory AppSec review for CVE exceptions, pipeline gates, and GitOps promotion
+/security/.trivyignore.yaml @bank-discount/appsec-team
+/.github/workflows/ @bank-discount/devsecops-team
+/iac/ @bank-discount/devsecops-team @bank-discount/appsec-team
