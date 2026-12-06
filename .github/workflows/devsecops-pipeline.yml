@@ -105,7 +105,7 @@ jobs:
           mkdir -p /tmp/trivy-cache
           docker run --rm -v /tmp/trivy-cache:/cache docker.io/aquasec/trivy:latest image --cache-dir /cache --download-db-only
           docker run --rm --network=none \
-            -v /tmp/trivy-cache:/cache:ro \
+            -v /tmp/trivy-cache/db:/cache/db:ro \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD/security:/security:ro" \
             -v "$PWD:/work" \
@@ -115,7 +115,7 @@ jobs:
               --ignorefile /security/.trivyignore.yaml \
               --severity CRITICAL --exit-code 1
           docker run --rm --network=none \
-            -v /tmp/trivy-cache:/cache:ro \
+            -v /tmp/trivy-cache/db:/cache/db:ro \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD:/work" \
             docker.io/aquasec/trivy:latest image --input /image.tar \
