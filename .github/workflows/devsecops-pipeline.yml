@@ -32,7 +32,7 @@ jobs:
             echo "Air-gapped bank mount not found - seeding local simulated offline DB cache"
             CACHE_PATH="/tmp/trivy-cache"
             mkdir -p "${CACHE_PATH}"
-            docker run --rm -v "${CACHE_PATH}:/root/.cache" docker.io/aquasec/trivy:latest fs --download-db-only
+            docker run --rm -v "${CACHE_PATH}:/cache" docker.io/aquasec/trivy:latest fs --cache-dir /cache --download-db-only
           fi
           echo "cache_path=${CACHE_PATH}" >> "${GITHUB_OUTPUT}"
 
@@ -45,23 +45,23 @@ jobs:
       - name: Run Trivy SCA (Strict Offline --network=none Gate)
         run: |
           CACHE_PATH="${{ steps.db.outputs.cache_path }}"
-          # Generate SARIF audit report across HIGH and CRITICAL without network access
           docker run --rm --network=none \
-            -v "${CACHE_PATH}:/root/.cache:ro" \
+            -v "${CACHE_PATH}:/cache:ro" \
             -v "$PWD/app:/app:ro" \
             -v "$PWD/security:/security:ro" \
             -v "$PWD:/work" \
             docker.io/aquasec/trivy:latest fs /app \
+              --cache-dir /cache \
               --offline-scan --skip-db-update --skip-java-db-update \
               --ignorefile /security/.trivyignore.yaml \
               --severity HIGH,CRITICAL --format sarif --output /work/trivy-sca-report.sarif
 
-          # Enforce policy gate on unapproved CRITICAL vulnerabilities
           docker run --rm --network=none \
-            -v "${CACHE_PATH}:/root/.cache:ro" \
+            -v "${CACHE_PATH}:/cache:ro" \
             -v "$PWD/app:/app:ro" \
             -v "$PWD/security:/security:ro" \
             docker.io/aquasec/trivy:latest fs /app \
+              --cache-dir /cache \
               --offline-scan --skip-db-update --skip-java-db-update \
               --ignorefile /security/.trivyignore.yaml \
               --severity CRITICAL --exit-code 1
@@ -103,21 +103,23 @@ jobs:
       - name: Scan built image offline & generate CycloneDX SBOM
         run: |
           mkdir -p /tmp/trivy-cache
-          docker run --rm -v /tmp/trivy-cache:/root/.cache docker.io/aquasec/trivy:latest image --download-db-only
+          docker run --rm -v /tmp/trivy-cache:/cache docker.io/aquasec/trivy:latest image --cache-dir /cache --download-db-only
           docker run --rm --network=none \
-            -v /tmp/trivy-cache:/root/.cache:ro \
+            -v /tmp/trivy-cache:/cache:ro \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD/security:/security:ro" \
             -v "$PWD:/work" \
             docker.io/aquasec/trivy:latest image --input /image.tar \
+              --cache-dir /cache \
               --offline-scan --skip-db-update \
               --ignorefile /security/.trivyignore.yaml \
               --severity CRITICAL --exit-code 1
           docker run --rm --network=none \
-            -v /tmp/trivy-cache:/root/.cache:ro \
+            -v /tmp/trivy-cache:/cache:ro \
             -v /tmp/ledger-health.tar:/image.tar:ro \
             -v "$PWD:/work" \
             docker.io/aquasec/trivy:latest image --input /image.tar \
+              --cache-dir /cache \
               --offline-scan --skip-db-update \
               --format cyclonedx --output /work/sbom.cdx.json
 
